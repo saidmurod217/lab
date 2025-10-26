@@ -1,0 +1,480 @@
+// main.dart
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+void main() {
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'APIs & Networking Demo',
+      theme: ThemeData(primarySwatch: Colors.blue),
+      home: const RootScreen(),
+    );
+  }
+}
+
+class RootScreen extends StatefulWidget {
+  const RootScreen({super.key});
+
+  @override
+  State<RootScreen> createState() => _RootScreenState();
+}
+
+class _RootScreenState extends State<RootScreen> {
+  int _selectedIndex = 0;
+  static const List<Widget> _pages = <Widget>[
+    PostsScreen(),
+    CreatePostScreen(),
+    CurrencyScreen(),
+  ];
+
+  void _onNavTap(int index) {
+    setState(() => _selectedIndex = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('APIs & Networking (Lecture 7)'),
+      ),
+      body: _pages[_selectedIndex],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedIndex,
+        onTap: _onNavTap,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.article), label: 'Posts'),
+          BottomNavigationBarItem(icon: Icon(Icons.send), label: 'Create'),
+          BottomNavigationBarItem(icon: Icon(Icons.monetization_on), label: 'CBU Rates'),
+        ],
+      ),
+    );
+  }
+}
+
+/// ----------------------
+/// Part A + B + C: Posts
+/// ----------------------
+class PostsScreen extends StatefulWidget {
+  const PostsScreen({super.key});
+
+  @override
+  State<PostsScreen> createState() => _PostsScreenState();
+}
+
+class _PostsScreenState extends State<PostsScreen> {
+  List<dynamic> posts = [];
+  bool isLoading = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchPosts();
+  }
+
+  Future<void> _fetchPosts() async {
+    setState(() {
+      isLoading = true;
+      error = null;
+      posts = [];
+    });
+
+    const url = 'https://jsonplaceholder.typicode.com/posts';
+    try {
+      final resp = await http.get(Uri.parse(url));
+      if (resp.statusCode == 200) {
+        // Task 2: print body in console
+        // (console output visible in debug/IDE)
+        // ignore: avoid_print
+        print('GET $url response body: ${resp.body.substring(0, resp.body.length >= 200 ? 200 : resp.body.length)}...');
+
+        // Task 3: decode JSON into a Dart object using jsonDecode and print first title
+        final data = jsonDecode(resp.body);
+        if (data is List && data.isNotEmpty) {
+          // print first post's title
+          // ignore: avoid_print
+          print('First post title: ${data[0]['title']}');
+        }
+
+        setState(() {
+          posts = data;
+          isLoading = false;
+        });
+      } else {
+        setState(() {
+          error = 'Request failed with status: ${resp.statusCode}';
+          isLoading = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        error = 'Failed to fetch posts: $e';
+        isLoading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Task 5: show CircularProgressIndicator when loading
+    if (isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    // Task 6: if request fails show error & Retry button
+    if (error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(error!, style: const TextStyle(color: Colors.red)),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: _fetchPosts,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Task 4: Display all post titles in a ListView
+    return ListView.separated(
+      itemCount: posts.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (context, index) {
+        final p = posts[index] as Map<String, dynamic>;
+        final title = p['title']?.toString() ?? '(no title)';
+        return ListTile(
+          title: Text(title),
+          subtitle: Text('Post ID: ${p['id']}', style: const TextStyle(fontSize: 12)),
+          onTap: () {
+            // Task 7: navigate to details screen, pass data via Navigator.push
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => PostDetailScreen(post: p),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class PostDetailScreen extends StatelessWidget {
+  final Map<String, dynamic> post;
+  const PostDetailScreen({required this.post, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Task 8: Add a "Back" button (AppBar includes automatic back button)
+    final title = post['title']?.toString() ?? '(no title)';
+    final body = post['body']?.toString() ?? '(no body)';
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Post Details')),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Text(body, style: const TextStyle(fontSize: 16)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// ----------------------
+/// Part D: POST Request
+/// ----------------------
+class CreatePostScreen extends StatefulWidget {
+  const CreatePostScreen({super.key});
+
+  @override
+  State<CreatePostScreen> createState() => _CreatePostScreenState();
+}
+
+class _CreatePostScreenState extends State<CreatePostScreen> {
+  final _titleCtl = TextEditingController();
+  final _bodyCtl = TextEditingController();
+  bool _isSubmitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _titleCtl.dispose();
+    _bodyCtl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final title = _titleCtl.text.trim();
+    final body = _bodyCtl.text.trim();
+    if (title.isEmpty || body.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Both title and body are required.')));
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _error = null;
+    });
+
+    try {
+      final url = 'https://reqres.in/api/posts';
+      final resp = await http.post(
+        Uri.parse(url),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'title': title, 'body': body}),
+      );
+
+      // Print response in console (Task 9)
+      // ignore: avoid_print
+      print('POST $url -> status ${resp.statusCode} body: ${resp.body}');
+
+      if (resp.statusCode == 201 || resp.statusCode == 200) {
+        // Task 10: After successful submission, show SnackBar
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Post submitted successfully.')),
+          );
+
+          // Clear fields
+          _titleCtl.clear();
+          _bodyCtl.clear();
+        }
+      } else {
+        setState(() {
+          _error = 'Request failed with status ${resp.statusCode}';
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _error = 'Submission failed: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(16.0),
+      child: Column(
+        children: [
+          TextField(
+            controller: _titleCtl,
+            decoration: const InputDecoration(labelText: 'Title'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _bodyCtl,
+            decoration: const InputDecoration(labelText: 'Body'),
+            maxLines: 4,
+          ),
+          const SizedBox(height: 16),
+          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+          const SizedBox(height: 8),
+          _isSubmitting
+              ? const CircularProgressIndicator()
+              : ElevatedButton.icon(
+                  onPressed: _submit,
+                  icon: const Icon(Icons.send),
+                  label: const Text('Submit'),
+                ),
+        ],
+      ),
+    );
+  }
+}
+
+/// ----------------------
+/// Part E: CBU Currency API
+/// ----------------------
+class CurrencyScreen extends StatefulWidget {
+  const CurrencyScreen({super.key});
+
+  @override
+  State<CurrencyScreen> createState() => _CurrencyScreenState();
+}
+
+class _CurrencyScreenState extends State<CurrencyScreen> {
+  final _dateCtl = TextEditingController();
+  final _codeCtl = TextEditingController(text: 'all'); // default 'all'
+  bool _isLoading = false;
+  String? _error;
+  List<dynamic> _rates = [];
+
+  @override
+  void dispose() {
+    _dateCtl.dispose();
+    _codeCtl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetchRates() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _rates = [];
+    });
+
+    final dateInput = _dateCtl.text.trim();
+    final codeInput = _codeCtl.text.trim().toUpperCase();
+
+    // Build endpoint according to instructions:
+    // - all today: https://cbu.uz/ru/arkhiv-kursov-valyut/json/
+    // - all for specific date: .../json/all/YYYY-MM-DD/
+    // - one currency for a specific date: .../json/RUB/YYYY-MM-DD/
+    String url;
+    if (dateInput.isEmpty) {
+      // today's all
+      url = 'https://cbu.uz/ru/arkhiv-kursov-valyut/json/';
+    } else {
+      // user provided date
+      if (codeInput == 'ALL' || codeInput == 'ALL/') {
+        url = 'https://cbu.uz/ru/arkhiv-kursov-valyut/json/all/$dateInput/';
+      } else {
+        // maybe user typed 'all' or a currency code
+        if (codeInput == 'ALL') {
+          url = 'https://cbu.uz/ru/arkhiv-kursov-valyut/json/all/$dateInput/';
+        } else if (codeInput.isEmpty || codeInput.toLowerCase() == 'all') {
+          url = 'https://cbu.uz/ru/arkhiv-kursov-valyut/json/all/$dateInput/';
+        } else {
+          url = 'https://cbu.uz/ru/arkhiv-kursov-valyut/json/$codeInput/$dateInput/';
+        }
+      }
+    }
+
+    try {
+      final resp = await http.get(Uri.parse(url));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+
+        // The API returns either a Map for a single currency or List for multiple.
+        List<dynamic> listData;
+        if (data is List) {
+          listData = data;
+        } else if (data is Map) {
+          listData = [data];
+        } else {
+          listData = [];
+        }
+
+        // For safety: normalize each item to a Map<String, dynamic>
+        listData = listData.map((e) {
+          if (e is Map<String, dynamic>) return e;
+          return Map<String, dynamic>.from(e as Map);
+        }).toList();
+
+        setState(() {
+          _rates = listData;
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _error = 'Failed to fetch rates: ${resp.statusCode}';
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _error = 'Error fetching rates: $e';
+        _isLoading = false;
+      });
+    }
+  }
+
+  Widget _buildRateTile(Map<String, dynamic> m) {
+    // Fields vary; common ones: 'Ccy', 'CcyNm_EN' or 'CcyNm_RU', 'Rate', 'Diff'
+    final code = m['Ccy'] ?? m['Code'] ?? m['code'] ?? '(no code)';
+    final name = m['CcyNm_RU'] ?? m['CcyNm_EN'] ?? m['CcyNm'] ?? m['Name'] ?? '(no name)';
+    final rate = m['Rate'] ?? m['rate'] ?? m['CcyNm_UZS'] ?? '(no rate)';
+
+    return ListTile(
+      title: Text('$name'),
+      subtitle: Text('Code: $code'),
+      trailing: Text(rate.toString()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(16.0),
+      child: Column(
+        children: [
+          const Text('Fetch CBU exchange rates (UZS)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _dateCtl,
+            decoration: const InputDecoration(
+              labelText: 'Date (YYYY-MM-DD) - leave empty for today',
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _codeCtl,
+            decoration: const InputDecoration(
+              labelText: 'Currency code (USD, RUB, or "all")',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _isLoading ? null : _fetchRates,
+                  icon: const Icon(Icons.cloud_download),
+                  label: const Text('Fetch Rates'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_isLoading) const LinearProgressIndicator(),
+          if (_error != null) ...[
+            Text(_error!, style: const TextStyle(color: Colors.red)),
+            const SizedBox(height: 8),
+          ],
+          Expanded(
+            child: _rates.isEmpty
+                ? const Center(child: Text('No rates to display.'))
+                : ListView.separated(
+                    itemCount: _rates.length,
+                    separatorBuilder: (_, __) => const Divider(),
+                    itemBuilder: (context, index) {
+                      final item = _rates[index] as Map<String, dynamic>;
+                      return _buildRateTile(item);
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
